@@ -1,0 +1,1 @@
+"""Log cursor test suite."""
