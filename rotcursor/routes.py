@@ -1,4 +1,4 @@
-"""Revisioned receiver routes and bounded authorization for unsealed delivery."""
+"""Revisioned receiver routes, bounded live authorization and risk revocation."""
 from .segments import stream_row
 from .validation import choice, fields, ident, integer, one, principal, require, result
 
@@ -43,7 +43,19 @@ def authorize_live(db, request):
     require(existing is None, 'permit_already_exists')
     tick = db.execute('SELECT logical_tick FROM shipment_heads WHERE stream=?', (stream,)).fetchone()
     require(integer(expires, 1) > (tick[0] if tick else 0), 'already_expired')
-    db.execute('INSERT INTO live_permits VALUES (?, ?, ?, ?, ?)',
+    db.execute('INSERT INTO live_permits (stream, revision, through_line, expires, incident) '
+               'VALUES (?, ?, ?, ?, ?)',
                (stream, revision, integer(through, 1), expires, ident(incident)))
     return result('live_authorized', revision=revision, through=through, expires=expires)
+
+
+def revoke_live(db, request):
+    actor, stream, revision = fields(request, 'actor', 'stream', 'revision')
+    principal(actor, stream_row(db, stream)['risk_officer'])
+    permit = db.execute('SELECT * FROM live_permits WHERE stream=? AND revision=?',
+                        (stream, integer(revision, 1))).fetchone()
+    require(permit is not None, 'no_live_permit', revision=revision)
+    require(not permit['revoked'], 'permit_already_revoked', revision=revision)
+    db.execute('UPDATE live_permits SET revoked=1 WHERE stream=? AND revision=?', (stream, revision))
+    return result('live_revoked', revision=revision, through=permit['through_line'])
 

@@ -1,4 +1,4 @@
-"""Fenced shipment offers, explicit takeover and independent delivery receipts."""
+"""Fenced shipment offers, revocation-aware takeover and independent delivery receipts."""
 from .archive import archive_position, manifest
 from .routes import LIVE_IF_AUTHORIZED, current_route, route_revision
 from .segments import stream_row
@@ -27,8 +27,17 @@ def offer_basis(db, stream, route, through, now, lease):
     permit = db.execute('SELECT * FROM live_permits WHERE stream=? AND revision=?',
                         (stream, route['revision'])).fetchone()
     require(permit is not None and permit['through_line'] >= through, 'live_scope_missing', through=through)
+    require(not permit['revoked'], 'live_permit_revoked', revision=route['revision'])
     require(now < permit['expires'], 'live_permit_expired', expires=permit['expires'])
     return 'live', min(now + lease, permit['expires'])
+
+
+def live_permit_revoked(db, stream, handoff):
+    if handoff['basis'] != 'live':
+        return False
+    permit = db.execute('SELECT revoked FROM live_permits WHERE stream=? AND revision=?',
+                        (stream, handoff['revision'])).fetchone()
+    return permit is None or bool(permit['revoked'])
 
 
 def offer(db, request):
@@ -70,7 +79,8 @@ def takeover(db, request):
     row = open_handoff(db, stream, batch, fence, mark)
     integer(now, mark['logical_tick'])
     integer(lease, 1, MAX_LEASE)
-    require(now >= row['lease_until'], 'handoff_lease_active', lease_until=row['lease_until'])
+    require(live_permit_revoked(db, stream, row) or now >= row['lease_until'],
+            'handoff_lease_active', lease_until=row['lease_until'])
     basis, until = offer_basis(db, stream, route_revision(db, stream, row['revision']), row['through_line'], now, lease)
     db.execute('UPDATE handoffs SET fence=?, lease_until=?, basis=? WHERE stream=? AND batch=?',
                (fence + 1, until, basis, stream, batch))
@@ -87,6 +97,7 @@ def acknowledge(db, request):
     principal(actor, row['receiver'])
     integer(now, mark['logical_tick'])
     require(now < row['lease_until'], 'handoff_lease_expired', lease_until=row['lease_until'])
+    require(not live_permit_revoked(db, stream, row), 'live_permit_revoked', revision=row['revision'])
     require(checksum == row['manifest_digest'], 'receipt_digest_mismatch')
     db.execute('INSERT INTO shipment_receipts VALUES (?, ?, ?, ?, ?, ?)', (stream, batch, fence, actor, checksum, now))
     db.execute("UPDATE handoffs SET state='delivered' WHERE stream=? AND batch=?", (stream, batch))

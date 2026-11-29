@@ -12,6 +12,7 @@ HANDLERS = {
     'seal': archive.seal,
     'set-route': routes.set_route,
     'authorize-live': routes.authorize_live,
+    'revoke-live': routes.revoke_live,
     'offer': handoff.offer,
     'takeover': handoff.takeover,
     'ack': handoff.acknowledge,

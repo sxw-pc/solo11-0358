@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS live_permits (
     through_line INTEGER NOT NULL,
     expires INTEGER NOT NULL,
     incident TEXT NOT NULL,
+    revoked INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (stream, revision),
     FOREIGN KEY (stream, revision) REFERENCES routes
 );
