@@ -2,6 +2,7 @@
 from dataclasses import dataclass, field
 import json
 
+from . import preservation
 from .segments import segment_row, stream_row
 from .store import encode
 from .validation import fields, ident, integer, one, principal, require, result
@@ -156,8 +157,11 @@ def mark_loss(db, request):
 
 
 def drop_oversize(db, request):
-    actor, stream, loss_id, ordinal, offset = fields(
-        request, 'actor', 'stream', 'loss_id', 'ordinal', 'offset')
+    preserved = preservation.policy_row(db, request['stream']) is not None
+    keys = ('actor', 'stream', 'loss_id', 'ordinal', 'offset') + (('runtime',) if preserved else ())
+    values = fields(request, *keys)
+    actor, stream, loss_id, ordinal, offset = values[:5]
+    runtime = values[5] if preserved else None
     principal(actor, stream_row(db, stream)['incident_officer'])
     ident(loss_id)
     cursor = Cursor.load(db, stream)
@@ -170,6 +174,14 @@ def drop_oversize(db, request):
     require(len(cursor.pending) + count > MAX_LINE, 'no_oversize_evidence')
     require(db.execute('SELECT 1 FROM losses WHERE stream=? AND loss_id=?', (stream, loss_id)).fetchone()
             is None, 'loss_id_exists')
+    pending_hex, spans_json = cursor.pending.hex(), encode(cursor.spans)
     quarantine(db, stream, loss_id, cursor, offset, 'line_limit')
+    cutoff = None
+    if preserved:
+        cutoff = preservation.open_case(db, stream, loss_id, cursor, spans_json, pending_hex,
+                                        request['runtime'])
     cursor.save(db, stream)
-    return result('oversize_quarantined', ordinal=ordinal, offset=offset)
+    answer = result('oversize_quarantined', ordinal=ordinal, offset=offset)
+    if cutoff is not None:
+        answer['cutoff'] = cutoff
+    return answer

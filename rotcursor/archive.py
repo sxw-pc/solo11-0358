@@ -1,4 +1,5 @@
 """Immutable line manifests and a chained audit archive checkpoint."""
+from . import preservation
 from .segments import stream_row
 from .store import digest, encode
 from .validation import fields, ident, integer, principal, require, result, rows
@@ -32,10 +33,17 @@ def seal(db, request):
     require(integer(expected) == boundary, 'stale_archive_head', through=boundary)
     require(db.execute('SELECT 1 FROM archive_seals WHERE stream=? AND seal=?', (stream, seal_id)).fetchone()
             is None, 'seal_exists')
+    require(not preservation.open_cases(db, stream), 'quarantine_undisposed',
+            loss_ids=[row['loss_id'] for row in preservation.open_cases(db, stream)])
     records = manifest(db, stream, boundary + 1, through)
-    signed = digest([stream, seal_id, boundary + 1, through, prior, records])
+    case_ids = [row['loss_id'] for row in db.execute(
+        'SELECT loss_id FROM oversize_cases WHERE stream=? ORDER BY quarantine_seq', (stream,))]
+    preservation_entries = preservation.seal_summary(db, stream, case_ids) if case_ids else []
+    signed = digest([stream, seal_id, boundary + 1, through, prior, records, preservation_entries])
     db.execute('INSERT INTO archive_seals VALUES (?, ?, ?, ?, ?, ?, ?)',
                (stream, seal_id, boundary + 1, through, prior, signed, encode(records)))
     db.execute('INSERT INTO archive_heads VALUES (?, ?, ?) ON CONFLICT(stream) DO UPDATE SET '
                'through_line=excluded.through_line, seal_digest=excluded.seal_digest', (stream, through, signed))
+    if case_ids:
+        preservation.bind_seal(db, stream, seal_id)
     return result('sealed', seal=seal_id, through=through, record_count=len(records), digest=signed)

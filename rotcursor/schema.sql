@@ -116,3 +116,55 @@ CREATE TABLE IF NOT EXISTS shipment_receipts (
     PRIMARY KEY (stream, batch),
     FOREIGN KEY (stream, batch) REFERENCES handoffs
 );
+CREATE TABLE IF NOT EXISTS preservation_policies (
+    stream TEXT PRIMARY KEY REFERENCES streams,
+    cutoff TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oversize_cases (
+    stream TEXT NOT NULL,
+    loss_id TEXT NOT NULL,
+    cutoff TEXT NOT NULL,
+    quarantine_seq INTEGER NOT NULL,
+    ordinal INTEGER NOT NULL,
+    offset INTEGER NOT NULL,
+    spans TEXT NOT NULL,
+    pending_hex TEXT NOT NULL,
+    state TEXT NOT NULL,
+    reason TEXT,
+    seal TEXT,
+    PRIMARY KEY (stream, loss_id),
+    FOREIGN KEY (stream, loss_id) REFERENCES losses
+);
+CREATE TABLE IF NOT EXISTS oversize_evidence (
+    stream TEXT NOT NULL,
+    loss_id TEXT NOT NULL,
+    point TEXT NOT NULL,
+    runtime_seq INTEGER NOT NULL,
+    segments TEXT NOT NULL,
+    journal_seq INTEGER NOT NULL,
+    PRIMARY KEY (stream, loss_id, point),
+    FOREIGN KEY (stream, loss_id) REFERENCES losses
+);
+CREATE TABLE IF NOT EXISTS preservation_pieces (
+    stream TEXT NOT NULL,
+    loss_id TEXT NOT NULL,
+    payload_hex TEXT NOT NULL,
+    spans TEXT NOT NULL,
+    byte_length INTEGER NOT NULL,
+    piece_digest TEXT NOT NULL,
+    newline_ordinal INTEGER NOT NULL,
+    newline_offset INTEGER NOT NULL,
+    journal_seq INTEGER NOT NULL,
+    PRIMARY KEY (stream, loss_id),
+    FOREIGN KEY (stream, loss_id) REFERENCES losses
+);
+CREATE TABLE IF NOT EXISTS seal_preservation (
+    stream TEXT NOT NULL,
+    seal TEXT NOT NULL,
+    loss_id TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    reason TEXT,
+    piece_digest TEXT,
+    PRIMARY KEY (stream, seal, loss_id),
+    FOREIGN KEY (stream, seal) REFERENCES archive_seals
+);
