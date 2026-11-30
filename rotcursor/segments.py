@@ -1,5 +1,5 @@
 """Runtime segment identity, rotation boundaries, and immutable observed bytes."""
-from .validation import fields, ident, integer, one, principal, require, result
+from .validation import fields, ident, integer, one, path, principal, require, result
 
 MAX_CHUNK = 65536
 
@@ -14,9 +14,10 @@ def segment_row(db, stream, ordinal):
 
 
 def register(db, request):
-    stream, fingerprint, writer, reader, archivist, dispatcher, incident, owner, risk = fields(
+    optional = ('preserve',) if isinstance(request, dict) and 'preserve' in request else ()
+    stream, fingerprint, writer, reader, archivist, dispatcher, incident, owner, risk, *extra = fields(
         request, 'stream', 'fingerprint', 'writer', 'reader', 'archivist', 'dispatcher', 'incident',
-        'owner', 'risk')
+        'owner', 'risk', *optional)
     values = tuple(map(ident, (stream, writer, reader, archivist, dispatcher, incident, owner, risk)))
     require(len(set(values[1:])) == 7, 'roles_must_be_independent')
     require(db.execute('SELECT 1 FROM streams WHERE stream = ?', (stream,)).fetchone() is None,
@@ -25,6 +26,8 @@ def register(db, request):
                'route_owner, risk_officer) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', values)
     db.execute('INSERT INTO segments VALUES (?, 0, ?, NULL)', (stream, ident(fingerprint)))
     db.execute('INSERT INTO cursors (stream) VALUES (?)', (stream,))
+    if optional:
+        db.execute('INSERT INTO preservation VALUES (?, ?)', (stream, path(extra[0])))
     return result('registered', stream=stream, ordinal=0, fingerprint=fingerprint)
 
 

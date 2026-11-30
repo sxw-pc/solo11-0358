@@ -19,6 +19,12 @@ def ident(value):
     return value
 
 
+def path(value):
+    require(isinstance(value, str) and 0 < len(value) <= 512 and '\x00' not in value,
+            'invalid_path', value=value)
+    return value
+
+
 def integer(value, low=0, high=2**53 - 1):
     require(type(value) is int and low <= value <= high, 'invalid_integer', low=low, high=high)
     return value

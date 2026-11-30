@@ -8,6 +8,7 @@ import sys
 from .audit import audit
 from .demo import demo
 from .packet import packet
+from .preserve import evidence
 from .service import HANDLERS
 from .store import connect, initialize, snapshot, submit
 from .validation import Rejected
@@ -28,6 +29,8 @@ def parser():
     read.add_argument('fence', type=int)
     read.add_argument('actor')
     read.add_argument('now', type=int)
+    proofs = actions.add_parser('evidence')
+    proofs.add_argument('stream')
     command = actions.add_parser('command')
     command.add_argument('request_id')
     command.add_argument('action', choices=sorted(HANDLERS))
@@ -38,13 +41,15 @@ def parser():
 
 
 def run(args):
-    if args.operation in ('audit', 'snapshot', 'packet'):
+    if args.operation in ('audit', 'snapshot', 'packet', 'evidence'):
         with connect(args.db, readonly=True) as db:
             if args.operation == 'audit':
                 outcome = audit(db, HANDLERS)
                 return outcome, 0 if outcome['verified'] else 1
             if args.operation == 'packet':
                 return packet(db, args.stream, args.batch, args.fence, args.actor, args.now), 0
+            if args.operation == 'evidence':
+                return evidence(db, args.stream), 0
             return snapshot(db, args.table), 0
     with connect(args.db) as db:
         initialize(db)

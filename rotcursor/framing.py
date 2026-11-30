@@ -2,6 +2,7 @@
 from dataclasses import dataclass, field
 import json
 
+from . import preserve
 from .segments import segment_row, stream_row
 from .store import encode
 from .validation import fields, ident, integer, one, principal, require, result
@@ -20,6 +21,7 @@ class Cursor:
     discard: bool
     finished: bool
     new_lines: list = field(default_factory=list)
+    crossed: tuple = None
 
     @classmethod
     def load(cls, db, stream):
@@ -53,6 +55,8 @@ class Cursor:
             if self.discard:
                 self.offset += len(part)
                 self.discard = newline == -1
+                if not self.discard and self.crossed is None:
+                    self.crossed = (self.ordinal, self.offset)
             else:
                 if len(self.pending) + len(part) > MAX_LINE:
                     return consumed, 'line_limit'
@@ -128,6 +132,8 @@ def scan(db, request):
         if obstruction:
             status = obstruction
             break
+    if cursor.crossed is not None:
+        preserve.record_newline_crossing(db, stream, cursor.crossed)
     cursor.save(db, stream)
     return result(status, ordinal=cursor.ordinal, offset=cursor.offset, pending=len(cursor.pending),
                   discarding=cursor.discard, emitted=[line[0] for line in cursor.new_lines])
@@ -171,5 +177,6 @@ def drop_oversize(db, request):
     require(db.execute('SELECT 1 FROM losses WHERE stream=? AND loss_id=?', (stream, loss_id)).fetchone()
             is None, 'loss_id_exists')
     quarantine(db, stream, loss_id, cursor, offset, 'line_limit')
+    preserve.track_quarantine(db, stream, loss_id, cursor.next_line)
     cursor.save(db, stream)
     return result('oversize_quarantined', ordinal=ordinal, offset=offset)

@@ -116,3 +116,43 @@ CREATE TABLE IF NOT EXISTS shipment_receipts (
     PRIMARY KEY (stream, batch),
     FOREIGN KEY (stream, batch) REFERENCES handoffs
 );
+CREATE TABLE IF NOT EXISTS preservation (
+    stream TEXT PRIMARY KEY REFERENCES streams,
+    root TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS durable_notes (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    stream TEXT NOT NULL,
+    ordinal INTEGER NOT NULL,
+    fingerprint TEXT NOT NULL,
+    durable_size INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oversize_quarantines (
+    stream TEXT NOT NULL,
+    loss_id TEXT NOT NULL,
+    next_line INTEGER NOT NULL,
+    notes_highwater INTEGER NOT NULL,
+    newline_ordinal INTEGER,
+    newline_end INTEGER,
+    newline_highwater INTEGER,
+    PRIMARY KEY (stream, loss_id),
+    FOREIGN KEY (stream, loss_id) REFERENCES losses
+);
+CREATE TABLE IF NOT EXISTS dispositions (
+    stream TEXT NOT NULL,
+    loss_id TEXT NOT NULL,
+    cutoff TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    PRIMARY KEY (stream, loss_id),
+    FOREIGN KEY (stream, loss_id) REFERENCES losses
+);
+CREATE TABLE IF NOT EXISTS supplements (
+    stream TEXT NOT NULL,
+    loss_id TEXT NOT NULL,
+    spans TEXT NOT NULL,
+    payload_hex TEXT NOT NULL,
+    content_digest TEXT NOT NULL,
+    PRIMARY KEY (stream, loss_id),
+    FOREIGN KEY (stream, loss_id) REFERENCES losses
+);
