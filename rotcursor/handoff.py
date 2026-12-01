@@ -79,8 +79,17 @@ def takeover(db, request):
                   lease_until=until, receiver=row['receiver'])
 
 
+def receipt_seal(stream, batch, receiver, through, checksum):
+    """Seal a local receiver produces only after a genuinely completed save."""
+    return digest(['receiver-receipt', stream, batch, receiver, through, checksum])
+
+
 def acknowledge(db, request):
-    actor, stream, batch, fence, now, checksum = fields(request, 'actor', 'stream', 'batch', 'fence', 'now', 'digest')
+    required = {'actor', 'stream', 'batch', 'fence', 'now', 'digest'}
+    require(isinstance(request, dict) and required <= set(request) <= required | {'delivery'},
+            'invalid_fields', expected=tuple(sorted(required)))
+    actor, stream, batch, fence, now, checksum = (
+        request['actor'], request['stream'], request['batch'], request['fence'], request['now'], request['digest'])
     stream_row(db, stream)
     mark = checkpoint(db, stream)
     row = open_handoff(db, stream, batch, fence, mark)
@@ -88,6 +97,19 @@ def acknowledge(db, request):
     integer(now, mark['logical_tick'])
     require(now < row['lease_until'], 'handoff_lease_expired', lease_until=row['lease_until'])
     require(checksum == row['manifest_digest'], 'receipt_digest_mismatch')
+    if 'delivery' in request:
+        evidence = request['delivery']
+        require(isinstance(evidence, dict) and set(evidence) ==
+                {'batch', 'receiver', 'through_line', 'digest', 'seal'},
+                'invalid_delivery_evidence')
+        require(evidence['batch'] == batch and evidence['receiver'] == actor
+                and evidence['digest'] == checksum, 'delivery_evidence_mismatch')
+        require(integer(evidence['through_line']) == row['through_line'], 'delivery_evidence_mismatch')
+        require(isinstance(evidence['seal'], str) and evidence['seal'] ==
+                receipt_seal(stream, batch, actor, row['through_line'], checksum),
+                'delivery_evidence_mismatch')
+        db.execute('INSERT INTO receiver_receipts VALUES (?, ?, ?, ?, ?, ?)',
+                   (stream, batch, actor, row['through_line'], checksum, evidence['seal']))
     db.execute('INSERT INTO shipment_receipts VALUES (?, ?, ?, ?, ?, ?)', (stream, batch, fence, actor, checksum, now))
     db.execute("UPDATE handoffs SET state='delivered' WHERE stream=? AND batch=?", (stream, batch))
     save_checkpoint(db, stream, row['through_line'], now, None)

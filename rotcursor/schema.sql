@@ -116,3 +116,13 @@ CREATE TABLE IF NOT EXISTS shipment_receipts (
     PRIMARY KEY (stream, batch),
     FOREIGN KEY (stream, batch) REFERENCES handoffs
 );
+CREATE TABLE IF NOT EXISTS receiver_receipts (
+    stream TEXT NOT NULL,
+    batch TEXT NOT NULL,
+    receiver TEXT NOT NULL,
+    through_line INTEGER NOT NULL,
+    manifest_digest TEXT NOT NULL,
+    seal TEXT NOT NULL,
+    PRIMARY KEY (stream, batch),
+    FOREIGN KEY (stream, batch) REFERENCES handoffs
+);
